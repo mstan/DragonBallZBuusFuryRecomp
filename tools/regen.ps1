@@ -1,12 +1,16 @@
 param(
     [string]$Rom = (Join-Path $PSScriptRoot '..\roms\dragon_ball_z_buus_fury_usa.gba'),
     [string]$GbarecompRoot = (Join-Path $PSScriptRoot '..\gbarecomp'),
+    [string]$OutDir = '',
     [int]$MaxFunctions = 65536
 )
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $romPath = (Resolve-Path $Rom).Path
+if (-not $OutDir) { $OutDir = Join-Path $root 'build/generated' }
+$outPath = [IO.Path]::GetFullPath($OutDir)
+if ([IO.Path]::GetPathRoot($outPath) -eq 'C:\') { throw 'Generated files must use non-C: storage' }
 $engine = (Resolve-Path $GbarecompRoot).Path
 $tool = Join-Path $engine 'build\gba_recompile.exe'
 if (-not (Test-Path -LiteralPath $tool)) {
@@ -20,5 +24,5 @@ if ($actual -ne $expected) {
 }
 
 & $tool --rom $romPath --config (Join-Path $root 'game.toml') `
-    --out (Join-Path $root 'generated') --max-functions $MaxFunctions
+    --out $outPath --max-functions $MaxFunctions
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

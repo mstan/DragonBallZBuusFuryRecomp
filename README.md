@@ -75,11 +75,9 @@ git clone --recurse-submodules `
   https://github.com/mstan/DragonBallZBuusFuryRecomp.git
 cd DragonBallZBuusFuryRecomp
 
-cmake -S gbarecomp -B gbarecomp/build -G Ninja
-cmake --build gbarecomp/build --target gba_recompile
-pwsh tools/regen.ps1
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target DragonBallZBuusFuryRecomp
+python gbarecomp/tools/consumer_build.py --project-root . `
+  --rom roms/dragon_ball_z_buus_fury_usa.gba --bios path/to/gba_bios.bin `
+  --build-dir build --generated-dir build/generated --profile quick
 ```
 
 Generation requires the supported ROM revision and a retail GBA BIOS. Their

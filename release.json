@@ -1,0 +1,17 @@
+{
+  "name": "Dragon Ball Z: Buu's Fury",
+  "target": "DragonBallZBuusFuryRecomp",
+  "repository": "mstan/DragonBallZBuusFuryRecomp",
+  "default_variant": "usa",
+  "package": null,
+  "docs": "docs",
+  "launcher": "recomp/launcher",
+  "artwork": "recomp/launcher/boxart.tga",
+  "variants": {
+    "usa": {
+      "config": "game.toml",
+      "generated": "generated",
+      "rom_sha1": "f1c4b07554d2a3b1ad2f325307051e775ce68087"
+    }
+  }
+}

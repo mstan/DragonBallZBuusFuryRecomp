@@ -13,6 +13,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Version,
     [string]$BuildDir = 'build-release',
     [string]$GbarecompRoot = '',
+    [string]$GeneratedRoot = '',
     [string]$RecompUiRoot = '',
     [string]$GeneratedBiosDir = '',
     [ValidateRange(1, 32)][int]$Jobs = 4
@@ -29,6 +30,8 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = (Resolve-Path (Join-Path $scriptDir '..')).Path
 if (-not $GbarecompRoot) { $GbarecompRoot = Join-Path $root 'gbarecomp' }
 $engine = (Resolve-Path $GbarecompRoot).Path
+if (-not $GeneratedRoot) { $GeneratedRoot = Join-Path $root 'build/generated' }
+$generatedRootPath = (Resolve-Path -LiteralPath $GeneratedRoot).Path
 if (-not $RecompUiRoot) { $RecompUiRoot = Join-Path $root 'recomp-ui' }
 $uiRoot = (Resolve-Path -LiteralPath $RecompUiRoot).Path
 $generatedBios = if ($GeneratedBiosDir) {
@@ -65,7 +68,7 @@ if ($generatedBios) {
     }
 }
 
-$generated = @(Get-ChildItem -LiteralPath (Join-Path $root 'generated') `
+$generated = @(Get-ChildItem -LiteralPath $generatedRootPath `
     -Filter 'recompiled_*.cpp' -File -ErrorAction SilentlyContinue)
 if ($generated.Count -eq 0) {
     throw 'Generated guest shards are missing. Supply the verified ROM and run tools\regen.ps1 first.'
@@ -79,18 +82,24 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
     -DCMAKE_CXX_COMPILER="$mingwBin/g++.exe" `
     -DCMAKE_MAKE_PROGRAM="$mingwBin/ninja.exe" `
     -DCMAKE_BUILD_TYPE=Release `
+    -DGBARECOMP_BUILD_PROFILE=release `
+    -DGBARECOMP_EXECUTION_PROFILE=hle `
     "-DGAME_BUILD_VERSION=$Version" `
-    "-DCMAKE_CXX_FLAGS_RELEASE=-O1 -DNDEBUG" `
     -DGBARECOMP_ROOT="$engine" `
+    "-DGBA_GAME_GENERATED_ROOT=$generatedRootPath" `
     -DRECOMP_UI_ROOT="$uiRoot" `
     -DGBARECOMP_RUNTIME_UI_ROOT="$uiRoot" `
     "-DGBARECOMP_GENERATED_BIOS_DIR=$generatedBios" `
-    -DGBARECOMP_BIOS_MATH_IMPLEMENTATION=HLE `
     -DGBARECOMP_BUILD_ORACLE=OFF `
     -DGBARECOMP_MINGW_PREFIX_UNIX='/c/msys64/mingw64' `
     -DSDL2_INCLUDE_DIR='C:/msys64/mingw64/include/SDL2' `
     -DSDL2_LIBRARY='C:/msys64/mingw64/lib/libSDL2.dll.a'
 if ($LASTEXITCODE -ne 0) { throw "Release configure failed ($LASTEXITCODE)." }
+
+# The shared engine refuses quick, LLE, or diagnostics-enabled packaging inputs.
+$python = (Get-Command python.exe -ErrorAction Stop).Source
+& $python (Join-Path $engine 'tools\require_release.py') --build-dir $build
+if ($LASTEXITCODE -ne 0) { throw 'Release profile guard failed.' }
 
 & cmake --build $build --target $target --parallel $Jobs
 if ($LASTEXITCODE -ne 0) { throw "Release build failed ($LASTEXITCODE)." }

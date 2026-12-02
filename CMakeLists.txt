@@ -28,10 +28,12 @@ set(RECOMP_UI_ROOT "${GBARECOMP_RUNTIME_UI_ROOT}"
 set(GBARECOMP_ENABLE_MODS ON CACHE BOOL
     "Enable the built-in Buu's Fury mod catalog" FORCE)
 
+include("${GBARECOMP_ROOT}/cmake/GbaBuildProfile.cmake")
 add_subdirectory("${GBARECOMP_ROOT}" gbarecomp_build EXCLUDE_FROM_ALL)
 
+set(GBA_GAME_GENERATED_ROOT "${CMAKE_CURRENT_BINARY_DIR}/generated" CACHE PATH "Generated native corpus")
 gbarecomp_collect_generated_sources(GAME_GENERATED_SOURCES
-    DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/generated")
+    DIRECTORY "${GBA_GAME_GENERATED_ROOT}")
 
 add_executable(DragonBallZBuusFuryRecomp
     src/main.cpp
@@ -42,10 +44,6 @@ add_executable(DragonBallZBuusFuryRecomp
 set(GAME_RECOMPILED_SOURCES ${GAME_GENERATED_SOURCES})
 list(FILTER GAME_RECOMPILED_SOURCES INCLUDE REGEX
     "/recompiled_[0-9]+\\.cpp$")
-if(GAME_RECOMPILED_SOURCES)
-    set_source_files_properties(${GAME_RECOMPILED_SOURCES} PROPERTIES
-        COMPILE_OPTIONS "-O1;-g0")
-endif()
 
 target_include_directories(DragonBallZBuusFuryRecomp PRIVATE
     "${GBARECOMP_ROOT}/src/armv4t"
