@@ -77,7 +77,7 @@ cd DragonBallZBuusFuryRecomp
 
 python gbarecomp/tools/consumer_build.py --project-root . `
   --rom roms/dragon_ball_z_buus_fury_usa.gba --bios path/to/gba_bios.bin `
-  --build-dir build --generated-dir build/generated --profile quick
+  --build-dir build --profile quick
 ```
 
 Generation requires the supported ROM revision and a retail GBA BIOS. Their
@@ -86,9 +86,7 @@ identities and local development paths are documented in
 code, copyrighted inputs, saves, and build output remain local and are never
 committed.
 
-Contributors can run the validation scripts under [`tools/`](tools/) and
-`powershell -File tools/make_release.ps1 -Version 0.0.11` to build a sanitized Windows
-package.
+Add `--profile release --package --version X.Y.Z` to the shared build command to create a release package.
 
 ## License
 

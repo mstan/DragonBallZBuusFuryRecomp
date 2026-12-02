@@ -1,35 +1,9 @@
-#include <cstdio>
-#include <cstring>
-#include <string>
-#include <vector>
-
+#include "game_entry.h"
 #include "buus_fury_extended_view.h"
-#include "runtime.h"
-
-#if defined(GBAGAME_RECOMP_UI)
-#include "game_launcher_boot.h"
-#endif
 
 namespace {
-
-void print_usage() {
-    std::printf(
-        "DragonBallZBuusFuryRecomp [--bios <path>] [--rom <path>] "
-        "[game.toml]\n");
-}
-
-}  // namespace
-
-int main(int argc, char** argv) {
-    for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--help") == 0 ||
-            std::strcmp(argv[i], "-h") == 0) {
-            print_usage();
-            return 0;
-        }
-    }
-
-    gbarecomp::RunOptions opts;
+void configure_game(gbarecomp::RunOptions& opts, bool mobile) {
+    (void)mobile;
 #if defined(GBARECOMP_GAME_VERSION)
     opts.launcher_game_version = GBARECOMP_GAME_VERSION;
 #endif
@@ -46,15 +20,11 @@ int main(int argc, char** argv) {
     opts.launcher_expose_adaptive_view = false;
     opts.launcher_region = "USA";
     opts.launcher_game_config = "game.toml";
-
-#if defined(GBAGAME_RECOMP_UI)
-    std::vector<std::string> args(argv, argv + argc);
-    if (game_launcher_preboot(args, opts)) return 0;
-    std::vector<char*> av;
-    av.reserve(args.size());
-    for (auto& arg : args) av.push_back(arg.data());
-    return gbarecomp::run_game(static_cast<int>(av.size()), av.data(), opts);
-#else
-    return gbarecomp::run_game(argc, argv, opts);
-#endif
 }
+}  // namespace
+
+namespace gbarecomp {
+GameEntry game_entry() {
+    return {configure_game, nullptr};
+}
+}  // namespace gbarecomp

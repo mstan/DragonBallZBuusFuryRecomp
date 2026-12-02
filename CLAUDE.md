@@ -10,7 +10,7 @@ This game repository defers platform behavior and debugging rules to:
 ## Build target
 
 Initialize both submodules before building. Generated cart code is intentionally
-not committed and must be recreated with `tools/regen.ps1` from a verified
+not committed and must be recreated with the shared engine build entry from a verified
 user-supplied USA ROM. Build with MSYS2 mingw64, CMake, and Ninja. Keep large
 generated translation units at modest parallelism and run compilation at low
 priority.
