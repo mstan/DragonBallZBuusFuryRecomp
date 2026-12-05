@@ -34,13 +34,13 @@ launcher on boot** if you want later launches to go directly into the game.
 
 ## Included mod
 
-**Buu's Fury Adaptive Widescreen** is optional and disabled by default. It
+**Buu's Fury Adaptive Widescreen** is optional and enabled by default. It
 expands the HUD and overworld as the window is resized, up to a 480×160 logical
 view, by streaming authored field chunks and widening actor visibility. It does
 not stretch the original image or change camera and world coordinates.
 
 The faithful 240×160 image remains available unchanged. Open the launcher's
-**Mods** page to enable the enhancement.
+**Mods** page to disable the enhancement.
 
 ## Features
 
@@ -59,9 +59,10 @@ The faithful 240×160 image remains available unchanged. Open the launcher's
 | GBA control | Keyboard |
 |---|---|
 | D-Pad | Arrow keys |
-| A / B | Z / X |
+| A / B | X / Z |
 | Start | Enter |
-| Select | Backspace |
+| Select | Right Shift |
+| L / R | C / V |
 
 Use **Shift+F1-F9** to save a state and **F1-F9** to load one. Controls can be
 changed from the launcher.
