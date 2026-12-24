@@ -128,17 +128,11 @@ constexpr std::array<HealthStripPiece, 3> kHealthStrip{{
     {0x6008u, 0x8038u, 24u},
 }};
 
-bool is_health_strip_piece(const gba::GbaBus* bus, std::uint16_t attr0,
-                           std::uint16_t attr1, unsigned graphic) {
-    if ((graphic & 0x0C00u) != 0x0400u) return false;
-    const auto role = std::find_if(kHealthStrip.begin(), kHealthStrip.end(),
-        [=](const HealthStripPiece& piece) {
-            return piece.attr0 == attr0 && piece.attr1 == attr1;
-        });
-    if (role == kHealthStrip.end() || (graphic & 0x03FFu) < role->tile_offset)
-        return false;
+// The flashing STAT badge sits beside the strip while stat points are unspent.
+constexpr std::uint16_t kStatBadgeAttr0 = 0x2008u;
+constexpr std::uint16_t kStatBadgeAttr1 = 0x405Cu;
 
-    const unsigned first_graphic = graphic - role->tile_offset;
+bool health_strip_present(const gba::GbaBus* bus, unsigned first_graphic) {
     const auto read16 = [](const std::uint8_t* p) {
         return static_cast<unsigned>(p[0]) | (static_cast<unsigned>(p[1]) << 8);
     };
@@ -156,6 +150,29 @@ bool is_health_strip_piece(const gba::GbaBus* bus, std::uint16_t attr0,
         if (present == (1u << kHealthStrip.size()) - 1u) return true;
     }
     return false;
+}
+
+bool is_health_strip_piece(const gba::GbaBus* bus, std::uint16_t attr0,
+                           std::uint16_t attr1, unsigned graphic) {
+    if ((graphic & 0x0C00u) != 0x0400u) return false;
+    if (attr0 == kStatBadgeAttr0 && attr1 == kStatBadgeAttr1) {
+        const std::uint8_t* oam = bus->oam_ptr();
+        for (unsigned slot = 0; slot < 128; ++slot) {
+            const std::uint8_t* entry = oam + slot * 8;
+            if ((entry[0] | (entry[1] << 8)) == kHealthStrip[0].attr0 &&
+                (entry[2] | (entry[3] << 8)) == kHealthStrip[0].attr1 &&
+                health_strip_present(bus, (entry[4] | (entry[5] << 8)) & 0x0FFFu))
+                return true;
+        }
+        return false;
+    }
+    const auto role = std::find_if(kHealthStrip.begin(), kHealthStrip.end(),
+        [=](const HealthStripPiece& piece) {
+            return piece.attr0 == attr0 && piece.attr1 == attr1;
+        });
+    if (role == kHealthStrip.end() || (graphic & 0x03FFu) < role->tile_offset)
+        return false;
+    return health_strip_present(bus, graphic - role->tile_offset);
 }
 
 bool adjacent_obj_generation(std::uint32_t generation) {

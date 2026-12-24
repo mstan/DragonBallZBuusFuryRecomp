@@ -74,12 +74,17 @@ int main() {
               buus_fury::buus_fury_obj_x_provider(9,0x6008,0x8038,base+24,&right)==1 &&
               left+24==8 && middle-left==32 && right-middle==16,
               "all health strip pieces anchor across native tile allocations and slots");
+        int badge=0;
+        check(buus_fury::buus_fury_obj_x_provider(13,0x2008,0x405c,base-8,&badge)==1 &&
+              badge-left==84, "the STAT badge keeps its place beside the health strip");
     }
     sprite(9,0x6008,0x8038,0x078c);
     int unmatched=0;
     check(buus_fury::buus_fury_obj_x_provider(12,0x6008,0x8008,0x0772,&unmatched)==1 &&
           unmatched==8-first_shift,
           "objects without a matching strip move with the field");
+    check(buus_fury::buus_fury_obj_x_provider(13,0x2008,0x405c,0x076a,&unmatched)==1 &&
+         unmatched==92-first_shift, "a lone piece at the badge position is part of the field");
     int panel_left=0, panel_middle=0, panel_right=0;
     check(buus_fury::buus_fury_obj_x_provider(0,0x2108,0xc028,0x0380,&panel_left)==1 &&
           buus_fury::buus_fury_obj_x_provider(1,0x2108,0xc068,0x0300,&panel_middle)==1 &&
