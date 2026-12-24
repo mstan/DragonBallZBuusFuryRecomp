@@ -184,7 +184,21 @@ void remember_actor(gba::GbaBus* bus, std::uint32_t object) {
     actor.generation = g_obj_x_generation;
 }
 
-bool match_actor_x(gba::GbaBus* bus, int raw_x, int raw_y, int* out_x) {
+// Where the widened culling lets the game place object pieces, in native screen
+// coordinates. A piece can stick out of its actor's own bounds by its full size.
+struct ObjectRange {
+    int left = 0, right = 0;
+    bool touches(int x, int width) const { return x + width > left && x < right; }
+};
+
+ObjectRange submitted_range(int view_shift) {
+    constexpr int reach = kActorCullPadding + 64;
+    return {view_shift - static_cast<int>(g_ws_extra_left) - reach,
+            view_shift + 240 + static_cast<int>(g_ws_extra_right) + reach};
+}
+
+bool match_actor_x(gba::GbaBus* bus, const ObjectRange& range,
+                   int raw_x, int raw_y, int* out_x) {
     if (!bus || !out_x) return false;
 
     const int camera_x =
@@ -206,6 +220,9 @@ bool match_actor_x(gba::GbaBus* bus, int raw_x, int raw_y, int* out_x) {
             mem32(bus, actor.object + kActorFixedY)) >> 8;
         const int expected_x = actor_x - camera_x;
         const int expected_y = actor_y - camera_y;
+        // The visibility test also sees actors it then rejects; those drew
+        // nothing and must not claim another actor's pieces.
+        if (!range.touches(expected_x, 1)) continue;
         const int dy = distance(raw_y, expected_y);
         if (dy > 96) continue;
 
@@ -224,6 +241,15 @@ bool match_actor_x(gba::GbaBus* bus, int raw_x, int raw_y, int* out_x) {
         return false;
     *out_x = best_x;
     return true;
+}
+
+int object_width(std::uint16_t attr0, std::uint16_t attr1) {
+    static constexpr std::uint8_t kWidth[3][4] = {
+        {8, 16, 32, 64}, {16, 32, 32, 64}, {8, 8, 16, 32}};
+    const unsigned shape = attr0 >> 14;
+    if (shape > 2u) return 8;
+    const int width = kWidth[shape][attr1 >> 14];
+    return (attr0 & 0x0300u) == 0x0300u ? width * 2 : width;
 }
 
 class FieldBitReader {
@@ -772,18 +798,22 @@ extern "C" int buus_fury_obj_x_provider(
     }
 
     const int view_shift = g_render_view_shift;
-    // Expanded views make OAM X=256..511 ambiguous: those values may be
-    // genuine coordinates in the new right margin or hardware-wrapped
-    // negative coordinates leaving through the left edge. Resolve against
-    // live actor anchors first. The renderer compacts surviving pieces into
-    // different OAM slots as a composite actor leaves, so the continuity
-    // fallback matches piece attributes across the complete previous frame
-    // rather than assuming that an OAM index is a persistent identity.
-    const int widened_right = 240 +
-        static_cast<int>(g_ws_extra_right) + view_shift;
-    int world_x = x <= widened_right ? x : x - 512;
+    // OAM stores nine bits of X, so a piece is at either x or x - 512. When only
+    // one of them is a place the game draws at, that one is right, whatever
+    // object happens to be parked 512 pixels away.
+    const ObjectRange range = submitted_range(view_shift);
+    const int width = object_width(attr0, attr1);
+    const bool plain = range.touches(x, width);
+    const bool wrapped = range.touches(x - 512, width);
+    int world_x = plain ? x : x - 512;
     const int raw_y = y >= 160 ? y - 256 : y;
-    bool resolved = match_actor_x(bus, x, raw_y, &world_x);
+    // The widest views leave both readings possible near their edges. Resolve
+    // those against live actor anchors first. The renderer compacts surviving
+    // pieces into different OAM slots as a composite actor leaves, so the
+    // continuity fallback matches piece attributes across the complete previous
+    // frame rather than assuming that an OAM index is a persistent identity.
+    bool resolved = !(plain && wrapped) ||
+        match_actor_x(bus, range, x, raw_y, &world_x);
     if (oam_index >= 0 && oam_index < 128) {
         if (!resolved) {
             int best_distance = std::numeric_limits<int>::max();

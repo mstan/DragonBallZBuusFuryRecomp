@@ -100,6 +100,33 @@ int main() {
     g_ws_extra_left = 0; g_ws_extra_right = 0;
     check(buus_fury::calculate_view_shift(bus.get())==0,
           "native width never changes the game's camera origin");
+    // West City, camera (480,340): the player stands at (592,412) while a
+    // citizen at (96,400) is checked for visibility and rejected. The citizen
+    // is nearer to the player's pieces read 512 pixels too far left.
+    for (unsigned margin : {22u, 120u}) {
+        buus_fury::install_extended_view(margin, margin);
+        g_ws_extra_left = margin; g_ws_extra_right = margin;
+        auto iwram = [&](std::uint32_t address, int value) {
+            auto* p = bus->iwram_ptr() + (address - 0x03000000u);
+            for (int i = 0; i < 4; ++i) p[i] = static_cast<unsigned>(value) >> (8 * i);
+        };
+        iwram(buus_fury::kCameraX, 480); iwram(buus_fury::kCameraY, 340);
+        auto actor = [&](unsigned offset, int ax, int ay) {
+            put(offset, 0x0804c92c);
+            put(offset + buus_fury::kActorFixedX, ax * 256);
+            put(offset + buus_fury::kActorFixedY, ay * 256);
+            buus_fury::remember_actor(bus.get(), 0x02000000u + offset);
+        };
+        actor(0x2000, 592, 412); actor(0x3000, 96, 400);
+        int body = 0, edge = 0, leaving = 0;
+        check(buus_fury::buus_fury_obj_x_provider(20,0x0030,0x8000|120,0x0100,&body)==1 && body==120,
+              "a rejected actor 512 pixels away cannot hide the player");
+        check(buus_fury::buus_fury_obj_x_provider(21,0x0030,0x8000|(512-10),0x0100,&leaving)==1 &&
+              leaving==-10, "a piece leaving through the left edge stays there");
+        actor(0x4000, 480 + 240 + static_cast<int>(margin), 400);
+        check(buus_fury::buus_fury_obj_x_provider(22,0x0030,0xC000|(240+margin-8),0x0100,&edge)==1 &&
+              edge==static_cast<int>(240+margin)-8, "a piece in the right margin stays there");
+    }
     gbarecomp::set_active_ppu(nullptr); gbarecomp::set_active_bus(nullptr);
     std::puts("Buu view discovery cache: PASS");
 }
