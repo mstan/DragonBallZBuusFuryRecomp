@@ -32,8 +32,6 @@ constexpr std::uint32_t kCameraLeft = 0x030019BCu;
 constexpr std::uint32_t kCameraRight = 0x030019C4u;
 constexpr std::uint32_t kCameraX = 0x030019CCu;
 constexpr std::uint32_t kCameraY = 0x030019D0u;
-constexpr std::uint32_t kActorFixedX = 0x1A0u;
-constexpr std::uint32_t kActorFixedY = 0x1A4u;
 constexpr std::size_t kFieldChunkBytes = 0x800u;
 constexpr int kFieldCacheBiasX = 8;
 constexpr int kFieldCacheBiasY = 48;
@@ -61,10 +59,55 @@ struct ObjXHistory {
     bool valid = false;
 };
 
+// Where an object keeps its world position: X at `offset`, Y in the next word.
+struct AnchorField {
+    std::uint16_t offset = 0;
+    std::uint8_t fraction_bits = 0;
+};
+
 struct ActorHistory {
     std::uint32_t object = 0;
     std::uint32_t generation = 0;
+    AnchorField field;
 };
+
+// Every drawing test that compares an object with the camera rectangle. Each
+// object kind carries its own copy, and all of them need the widened bounds or
+// that kind disappears at the hardware screen's edge. Tests that decide
+// behavior instead (projectile lifetime, interaction lists) stay native.
+struct CameraTest {
+    std::uint32_t right_pc, left_pc;
+    std::uint8_t object_register;
+    AnchorField field;
+};
+constexpr CameraTest kCameraTests[] = {
+    {0x08010210u, 0x08010216u, 4, {0x1A0u, 8}},  // actor
+    {0x08010292u, 0x0801029Cu, 4, {0x1A0u, 8}},  // its auxiliary piece
+    {0x08019BFEu, 0x08019C06u, 0, {0x28u, 0}},
+    {0x0800CBC6u, 0x0800CBC0u, 4, {0x44u, 0}},   // tests its center only
+    {0x0800CF54u, 0x0800CF5Au, 0, {0x24u, 0}},   // ground objects
+    {0x0800DA68u, 0x0800DA6Eu, 0, {0x18u, 0}},
+    {0x0802A926u, 0x0802A92Cu, 0, {0x20u, 0}},
+    {0x08036BD0u, 0x08036BD6u, 0, {0x20u, 0}},
+};
+
+// Sprite writers that instead test every piece, already relative to the
+// camera, against a constant {0, 0, 240, 160}.
+struct ScreenTest {
+    std::uint32_t right_pc, left_pc, rectangle;
+};
+constexpr ScreenTest kScreenTests[] = {
+    {0x08021788u, 0x0802178Eu, 0x087251C8u},
+    {0x08028A54u, 0x08028A62u, 0x0874EAB4u},
+    {0x08028E1Au, 0x08028E28u, 0x0874EAECu},
+    {0x0802A61Cu, 0x0802A62Au, 0x087502ACu},
+    {0x08035802u, 0x08035810u, 0x08759510u},
+    {0x080372DCu, 0x080372E8u, 0x0875F81Cu},
+    {0x0803820Cu, 0x0803821Au, 0x0876CD28u},
+    {0x0803865Eu, 0x0803866Cu, 0x0876E0CCu},
+};
+constexpr std::uint32_t kFirstScreenRectangle = 0x087251C8u;
+constexpr std::uint32_t kLastScreenRectangle = 0x0876E0CCu;
 
 std::array<ObjXHistory, 128> g_previous_obj_x{};
 std::array<ObjXHistory, 128> g_current_obj_x{};
@@ -180,9 +223,9 @@ bool adjacent_obj_generation(std::uint32_t generation) {
         generation + 1u == g_obj_x_generation;
 }
 
-void remember_actor(gba::GbaBus* bus, std::uint32_t object) {
+void remember_actor(gba::GbaBus* bus, std::uint32_t object, AnchorField field) {
     if (object < 0x02000000u ||
-        object + kActorFixedY + 3u >= 0x02040000u) {
+        object + field.offset + 7u >= 0x02040000u) {
         return;
     }
     const std::uint32_t vtable = mem32(bus, object);
@@ -192,6 +235,7 @@ void remember_actor(gba::GbaBus* bus, std::uint32_t object) {
     for (ActorHistory& actor : g_actor_history) {
         if (actor.object == object) {
             actor.generation = g_obj_x_generation;
+            actor.field = field;
             return;
         }
     }
@@ -199,6 +243,7 @@ void remember_actor(gba::GbaBus* bus, std::uint32_t object) {
         g_actor_history_cursor++ % g_actor_history.size()];
     actor.object = object;
     actor.generation = g_obj_x_generation;
+    actor.field = field;
 }
 
 // Where the widened culling lets the game place object pieces, in native screen
@@ -232,9 +277,11 @@ bool match_actor_x(gba::GbaBus* bus, const ObjectRange& range,
             continue;
 
         const int actor_x = static_cast<std::int32_t>(
-            mem32(bus, actor.object + kActorFixedX)) >> 8;
+            mem32(bus, actor.object + actor.field.offset)) >>
+            actor.field.fraction_bits;
         const int actor_y = static_cast<std::int32_t>(
-            mem32(bus, actor.object + kActorFixedY)) >> 8;
+            mem32(bus, actor.object + actor.field.offset + 4u)) >>
+            actor.field.fraction_bits;
         const int expected_x = actor_x - camera_x;
         const int expected_y = actor_y - camera_y;
         // The visibility test also sees actors it then rejects; those drew
@@ -869,47 +916,47 @@ extern "C" int buus_fury_obj_x_provider(
 extern "C" int buus_fury_bus_read_override(
     std::uint32_t pc, std::uint32_t address, std::uint32_t width,
     std::uint32_t original, std::uint32_t* out_value) {
+    // Every guest load comes through here, so reject by address first.
+    if (!out_value || width != 4u) return 0;
+    const bool camera = address == kCameraLeft || address == kCameraRight;
+    if (!camera && address - kFirstScreenRectangle >
+            kLastScreenRectangle + 8u - kFirstScreenRectangle) return 0;
+
     gba::GbaBus* bus = active_bus();
-    if (!out_value || width != 4u)
-        return 0;
-
-    // The actor renderer intersects each object's world rectangle with the
-    // camera rectangle at 0x030019B[C..C8]. 0x08010192 performs separate
-    // tests for the main meta-sprite and its auxiliary OAM piece; both must
-    // use the widened bounds or composite NPCs visibly shed pieces at the
-    // edge. Retain the older generic-object path for other overworld scenes.
-    const bool visibility_left =
-        pc == 0x08019C06u ||
-        pc == 0x08010216u ||
-        pc == 0x0801029Cu;
-    const bool visibility_right =
-        pc == 0x08019BFEu ||
-        pc == 0x08010210u ||
-        pc == 0x08010292u;
-    if (!visibility_left && !visibility_right)
-        return 0;
-    if (!is_overworld(bus)) return 0;
-
-    remember_actor(bus, g_cpu.R[4]);
+    bool left = false;
+    if (camera) {
+        const CameraTest* test = nullptr;
+        for (const CameraTest& candidate : kCameraTests) {
+            if (pc == (address == kCameraLeft ? candidate.left_pc
+                                              : candidate.right_pc)) {
+                test = &candidate;
+                break;
+            }
+        }
+        if (!test || !is_overworld(bus)) return 0;
+        remember_actor(bus, g_cpu.R[test->object_register], test->field);
+        left = address == kCameraLeft;
+    } else {
+        const ScreenTest* test = nullptr;
+        for (const ScreenTest& candidate : kScreenTests) {
+            if ((pc == candidate.left_pc && address == candidate.rectangle) ||
+                (pc == candidate.right_pc && address == candidate.rectangle + 8u)) {
+                test = &candidate;
+                break;
+            }
+        }
+        if (!test || !is_overworld(bus)) return 0;
+        left = pc == test->left_pc;
+    }
 
     // Account for asymmetric boundary framing while leaving the camera,
     // streaming, and actor coordinates byte-for-byte native.
     const int view_shift = calculate_view_shift(bus);
-    if (visibility_left && address == kCameraLeft) {
-        const int extension =
-            static_cast<int>(g_ws_extra_left) - view_shift +
-            kActorCullPadding;
-        *out_value = original - static_cast<std::uint32_t>(extension);
-        return 1;
-    }
-    if (visibility_right && address == kCameraRight) {
-        const int extension =
-            static_cast<int>(g_ws_extra_right) + view_shift +
-            kActorCullPadding;
-        *out_value = original + static_cast<std::uint32_t>(extension);
-        return 1;
-    }
-    return 0;
+    const int extension = kActorCullPadding + (left
+        ? static_cast<int>(g_ws_extra_left) - view_shift
+        : static_cast<int>(g_ws_extra_right) + view_shift);
+    *out_value = original + static_cast<std::uint32_t>(left ? -extension : extension);
+    return 1;
 }
 
 }  // namespace

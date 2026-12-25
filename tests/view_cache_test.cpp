@@ -118,9 +118,9 @@ int main() {
         iwram(buus_fury::kCameraX, 480); iwram(buus_fury::kCameraY, 340);
         auto actor = [&](unsigned offset, int ax, int ay) {
             put(offset, 0x0804c92c);
-            put(offset + buus_fury::kActorFixedX, ax * 256);
-            put(offset + buus_fury::kActorFixedY, ay * 256);
-            buus_fury::remember_actor(bus.get(), 0x02000000u + offset);
+            put(offset + 0x1A0u, ax * 256);
+            put(offset + 0x1A4u, ay * 256);
+            buus_fury::remember_actor(bus.get(), 0x02000000u + offset, {0x1A0u, 8});
         };
         actor(0x2000, 592, 412); actor(0x3000, 96, 400);
         int body = 0, edge = 0, leaving = 0;
@@ -131,6 +131,30 @@ int main() {
         actor(0x4000, 480 + 240 + static_cast<int>(margin), 400);
         check(buus_fury::buus_fury_obj_x_provider(22,0x0030,0xC000|(240+margin-8),0x0100,&edge)==1 &&
               edge==static_cast<int>(240+margin)-8, "a piece in the right margin stays there");
+        // Every kind of object, and every piece-by-piece sprite writer, is
+        // drawn across the whole widened view; behavior tests stay native.
+        const int shift = buus_fury::calculate_view_shift(bus.get());
+        const int grow_left = static_cast<int>(margin) - shift + buus_fury::kActorCullPadding;
+        const int grow_right = static_cast<int>(margin) + shift + buus_fury::kActorCullPadding;
+        const auto widened = [&](std::uint32_t pc, std::uint32_t address, int value, int expected) {
+            std::uint32_t out = 0;
+            return buus_fury::buus_fury_bus_read_override(pc, address, 4u,
+                static_cast<std::uint32_t>(value), &out) == 1 && static_cast<int>(out) == expected;
+        };
+        bool objects = true, pieces = true;
+        for (const auto& test : buus_fury::kCameraTests)
+            objects = objects &&
+                widened(test.left_pc, buus_fury::kCameraLeft, 480, 480 - grow_left) &&
+                widened(test.right_pc, buus_fury::kCameraRight, 720, 720 + grow_right);
+        for (const auto& test : buus_fury::kScreenTests)
+            pieces = pieces && widened(test.left_pc, test.rectangle, 0, -grow_left) &&
+                widened(test.right_pc, test.rectangle + 8u, 240, 240 + grow_right);
+        check(objects, "every object kind uses the widened camera rectangle");
+        check(pieces, "every sprite writer uses the widened screen rectangle");
+        std::uint32_t untouched = 0;
+        check(!buus_fury::buus_fury_bus_read_override(0x080379DAu, buus_fury::kCameraLeft, 4u, 480u, &untouched) &&
+              !buus_fury::buus_fury_bus_read_override(0x080092DAu, buus_fury::kCameraLeft, 4u, 480u, &untouched),
+              "behavior tests and coordinate reads keep the native camera");
     }
     gbarecomp::set_active_ppu(nullptr); gbarecomp::set_active_bus(nullptr);
     std::puts("Buu view discovery cache: PASS");
